@@ -57,12 +57,11 @@ module ManifoldAndDslTests =
         Assert.Equal(BigInteger(108), defInt.Num)
         Assert.Equal(BigInteger.One, defInt.Den)
 
-        // 6. Ostrogradsky-Hermite reduction on 1 / (x^2 + 1)^3
-        let integrand = 1 / (((x ^ 2) + 1) ^ 3)
-        let (ratPart, sqFreePart) = IntegrateIndefinite x integrand
-        let lhsAt2 = Project<Q> (substitute x (Expr.FromInt 2) (D 1 x ratPart + sqFreePart))
-        let rhsAt2 = Project<Q> (substitute x (Expr.FromInt 2) integrand)
-        Assert.Equal(rhsAt2, lhsAt2)
+        // 6. Fundamental Theorem of Calculus (Newton-Leibniz): D 1 x (Integrate x f) == canonicalRatExpr x f
+        //    even when f has multiple poles and a non-zero square-free logarithmic/arctangent remainder!
+        let fComplexRat = ((x ^ 3) + 2 * (x ^ 2) - x + 5) / (((x ^ 2) + 1) ^ 3)
+        let recoveredF = D 1 x (Integrate x fComplexRat)
+        Assert.Equal(canonicalRatExpr x fComplexRat, recoveredF)
 
     [<Fact>]
     let ``Infinite-Dimensional Phase Ring Tower Z_{2^m}, Polar Bijection, and O_2(d) Simpson Shells work for arbitrary m and d`` () =

@@ -18,6 +18,7 @@ type Expr =
     | Mul of Expr * Expr
     | Div of Expr * Expr
     | Pow of Expr * Expr
+    | IntOf of string * Expr
 
     static member FromInt(n: int) = Rat(qFromInt (int64 n))
     static member FromInt64(n: int64) = Rat(qFromInt n)
@@ -128,6 +129,10 @@ module Dsl =
                 | Some rNum, Some rDen -> Rat(Q(rNum, rDen))
                 | _ -> Pow(Rat qa, Rat qb)
             | l, r -> Pow(l, r)
+        | IntOf(v, g) ->
+            match simplify g with
+            | Rat q when qIsZero q -> Rat qZero
+            | sg -> IntOf(v, sg)
 
     /// Substitutes variable varSym with replacement in expr.
     let rec substitute (varSym: Expr) (replacement: Expr) (expr: Expr) : Expr =
@@ -142,9 +147,10 @@ module Dsl =
             | Mul(a, b) -> Mul(walk a, walk b)
             | Div(a, b) -> Div(walk a, walk b)
             | Pow(a, b) -> Pow(walk a, walk b)
+            | IntOf(v, g) -> if v = vName then IntOf(v, g) else IntOf(v, walk g)
         simplify (walk expr)
 
-    /// First algebraic derivative D^1 with respect to varSym (supporting fractional powers u^(m/n) -> (m/n)*u^(m/n - 1)*D(u)).
+    /// First algebraic derivative D^1 with respect to varSym (supporting fractional powers u^(m/n) and Newton-Leibniz D_x(IntOf(x, g)) = g).
     let rec private diff1 (vName: string) (expr: Expr) : Expr =
         match expr with
         | Rat _ | ImagUnit | InfPoint -> Rat qZero
@@ -161,15 +167,9 @@ module Dsl =
         | Pow(u, expExpr) ->
             let du = diff1 vName u
             simplify (Mul(Mul(expExpr, Pow(u, simplify (Sub(expExpr, Rat qOne)))), du))
-
-    /// Prefix n-th order derivative operator D n varSym expr (ADR-0001 §3.2).
-    let rec D (n: int) (varSym: Expr) (expr: Expr) : Expr =
-        if n < 0 then invalidArg (nameof n) "Derivative order n must be >= 0."
-        let vName = match varSym with Sym s -> s | _ -> "x"
-        let rec loop k cur =
-            if k = 0 then simplify cur
-            else loop (k - 1) (diff1 vName cur)
-        loop n expr
+        | IntOf(v, g) ->
+            if v = vName then simplify g
+            else simplify (IntOf(v, diff1 vName g))
 
     /// Embedding functor iota_{T -> M}: converts a rational Expr in varSym into a canonical polynomial pair (P(x), Q(x)) over Q[x].
     let rec toRatFuncPoly (vName: string) (expr: Expr) : Q array * Q array =
@@ -218,6 +218,24 @@ module Dsl =
                     acc <- Add(acc, term)
             simplify acc
 
+    /// Canonically reduces a rational expression in varSym by cancelling common polynomial GCD factors in Q(x).
+    let canonicalRatExpr (varSym: Expr) (expr: Expr) : Expr =
+        let vName = match varSym with Sym s -> s | _ -> "x"
+        try
+            let (n, d) = toRatFuncPoly vName expr
+            simplify (Div(polyToExpr varSym n, polyToExpr varSym d))
+        with _ ->
+            simplify expr
+
+    /// Prefix n-th order derivative operator D n varSym expr (ADR-0001 §3.2).
+    let D (n: int) (varSym: Expr) (expr: Expr) : Expr =
+        if n < 0 then invalidArg (nameof n) "Derivative order n must be >= 0."
+        let vName = match varSym with Sym s -> s | _ -> "x"
+        let rec loop k cur =
+            if k = 0 then canonicalRatExpr varSym cur
+            else loop (k - 1) (diff1 vName cur)
+        loop n expr
+
     /// Indefinite integral (antiderivative) int f(x) dx on the manifold:
     /// decomposes rational and polynomial expressions via Ostrogradsky-Hermite reduction into
     /// ExactRationalAntiderivative + RemainingSquareFreeLogPart.
@@ -229,14 +247,15 @@ module Dsl =
          simplify (Div(polyToExpr varSym sNum, polyToExpr varSym sDen)))
 
     /// Unified Integrate operator (ADR-0001 §3.2):
-    /// - Integrate x f           -> indefinite antiderivative F(x) = int f(x) dx
+    /// - Integrate x f           -> indefinite antiderivative F(x) = int f(x) dx (satisfying D 1 x (Integrate x f) == canonicalRatExpr x f!)
     /// - Integrate (x, a, b) f   -> definite integral int_a^b f(x) dx = F(b) - F(a) on P^1 (including Infinity = [1 : 0])
     type IntegrateHelper = IntegrateHelper with
         static member inline Run(varSym: Expr, expr: Expr) : Expr =
+            let vName = match varSym with Sym s -> s | _ -> "x"
             let (ratPart, sqFreePart) = IntegrateIndefinite varSym expr
             match sqFreePart with
             | Rat q when qIsZero q -> ratPart
-            | _ -> simplify (Add(ratPart, sqFreePart))
+            | _ -> simplify (Add(ratPart, IntOf(vName, sqFreePart)))
 
         static member inline Run((varSym: Expr, a: Expr, b: Expr), expr: Expr) : Expr =
             let (ratPart, _) = IntegrateIndefinite varSym expr
