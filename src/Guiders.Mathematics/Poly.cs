@@ -39,6 +39,7 @@ public readonly struct Poly<F> : IEuclideanRing<Poly<F>>, IDiffRing<Poly<F>>
     public static Poly<F> Zero => new([]);
     public static Poly<F> One => new([F.One]);
     public static Poly<F> X => new([F.Zero, F.One]);
+    public static Poly<F> Constant(F value) => new([value]);
     public static Poly<F> FromInt(long value) => new([F.FromInt(value)]);
 
     public Poly<F> LeadingUnit => IsZero ? One : new([LeadingCoeff]);
@@ -69,15 +70,21 @@ public readonly struct Poly<F> : IEuclideanRing<Poly<F>>, IDiffRing<Poly<F>>
     }
 
     /// <summary>
-    /// Formal algebraic derivative P'(x) in F[x].
+    /// Formal algebraic derivative D^n P(x) in F[x] for any order n &gt;= 0.
     /// </summary>
-    public Poly<F> D()
+    public Poly<F> D(int n = 1)
     {
-        if (Degree <= 0) return Zero;
-        F[] res = new F[_coeffs.Length - 1];
-        for (int i = 1; i < _coeffs.Length; i++)
-            res[i - 1] = _coeffs[i] * F.FromInt(i);
-        return new(res);
+        ArgumentOutOfRangeException.ThrowIfNegative(n);
+        Poly<F> cur = this;
+        for (int step = 0; step < n; step++)
+        {
+            if (cur.Degree <= 0) return Zero;
+            F[] res = new F[cur._coeffs.Length - 1];
+            for (int i = 1; i < cur._coeffs.Length; i++)
+                res[i - 1] = cur._coeffs[i] * F.FromInt(i);
+            cur = new(res);
+        }
+        return cur;
     }
 
     public static (Poly<F> Quotient, Poly<F> Remainder) DivRem(Poly<F> left, Poly<F> right)
@@ -205,10 +212,16 @@ public readonly struct Poly<F> : IEuclideanRing<Poly<F>>, IDiffRing<Poly<F>>
 public static class RatFuncExtensions
 {
     /// <summary>
-    /// Exact derivative (P/Q)' = (P'Q - PQ') / Q² in the rational function field F(x).
+    /// Exact n-th derivative D^n(P/Q) in the rational function field F(x).
     /// </summary>
-    public static Frac<Poly<F>> D<F>(this Frac<Poly<F>> rat) where F : IField<F>
-        => new(rat.Num.D() * rat.Den - rat.Num * rat.Den.D(), rat.Den * rat.Den);
+    public static Frac<Poly<F>> D<F>(this Frac<Poly<F>> rat, int n = 1) where F : IField<F>
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(n);
+        Frac<Poly<F>> cur = rat;
+        for (int i = 0; i < n; i++)
+            cur = new(cur.Num.D(1) * cur.Den - cur.Num * cur.Den.D(1), cur.Den * cur.Den);
+        return cur;
+    }
 
     /// <summary>
     /// Ostrogradsky–Hermite algebraic reduction: decomposes ∫ (A / D) dx = RationalPart + ∫ (LogNum / SquareFreeDen) dx

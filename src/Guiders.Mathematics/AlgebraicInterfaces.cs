@@ -21,12 +21,24 @@ public interface IRing<TSelf> :
 }
 
 /// <summary>
-/// Differential ring equipped with a derivation operator D(f) satisfying the Leibniz rule.
+/// Differential ring equipped with an n-th order derivation operator D(n) satisfying D(0, f) = f and the Leibniz rule.
 /// </summary>
 public interface IDiffRing<TSelf> : IRing<TSelf>
     where TSelf : IDiffRing<TSelf>
 {
-    TSelf D();
+    TSelf D(int n = 1);
+}
+
+/// <summary>
+/// Prefix mathematical operators D(f) and D(n, f) for any differential ring or rational function field.
+/// </summary>
+public static class Operators
+{
+    public static T D<T>(T value) where T : IDiffRing<T> => value.D(1);
+    public static T D<T>(int n, T value) where T : IDiffRing<T> => value.D(n);
+
+    public static Frac<Poly<F>> D<F>(Frac<Poly<F>> rat) where F : IField<F> => rat.D(1);
+    public static Frac<Poly<F>> D<F>(int n, Frac<Poly<F>> rat) where F : IField<F> => rat.D(n);
 }
 
 /// <summary>

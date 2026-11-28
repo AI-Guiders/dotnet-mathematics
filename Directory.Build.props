@@ -1,9 +1,10 @@
 <Project>
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <LangVersion>15</LangVersion>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion Condition="'$(MSBuildProjectExtension)' == '.csproj'">15</LangVersion>
+    <LangVersion Condition="'$(MSBuildProjectExtension)' == '.fsproj'">preview</LangVersion>
+    <Nullable Condition="'$(MSBuildProjectExtension)' == '.csproj'">enable</Nullable>
+    <ImplicitUsings Condition="'$(MSBuildProjectExtension)' == '.csproj'">enable</ImplicitUsings>
     <Optimize>true</Optimize>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Authors>Dmitry Karataev; AI Guiders</Authors>

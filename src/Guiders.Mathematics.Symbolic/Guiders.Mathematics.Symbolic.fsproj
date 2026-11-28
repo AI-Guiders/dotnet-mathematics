@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Guiders.Mathematics.Symbolic</AssemblyName>
+    <RootNamespace>Guiders.Mathematics.Symbolic</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SymbolicCas.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Guiders.Mathematics\Guiders.Mathematics.csproj" />
+  </ItemGroup>
+</Project>

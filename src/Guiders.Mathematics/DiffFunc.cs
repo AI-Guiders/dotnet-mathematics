@@ -30,22 +30,17 @@ public readonly struct DiffFunc<T> : IRing<DiffFunc<T>>, IDiffRing<DiffFunc<T>>
     public static DiffFunc<T> X => new(T.FromInt);
 
     /// <summary>
-    /// Forward difference derivative operator (Df)(x) = f(x + 1) - f(x).
+    /// n-th forward difference derivative operator (D^n f)(x) for any order n &gt;= 0.
     /// </summary>
-    public DiffFunc<T> D()
+    public DiffFunc<T> D(int n = 1)
     {
-        var self = this;
-        return new(x => self[x + 1] - self[x]);
-    }
-
-    /// <summary>
-    /// Higher difference derivative operator (D^n f)(x).
-    /// </summary>
-    public DiffFunc<T> D(int order)
-    {
+        ArgumentOutOfRangeException.ThrowIfNegative(n);
         DiffFunc<T> cur = this;
-        for (int i = 0; i < order; i++)
-            cur = cur.D();
+        for (int i = 0; i < n; i++)
+        {
+            DiffFunc<T> prev = cur;
+            cur = new(x => prev[x + 1] - prev[x]);
+        }
         return cur;
     }
 

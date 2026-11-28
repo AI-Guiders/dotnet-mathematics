@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Guiders.Mathematics\Guiders.Mathematics.csproj" />
+    <ProjectReference Include="..\..\src\Guiders.Mathematics.Symbolic\Guiders.Mathematics.Symbolic.fsproj" />
   </ItemGroup>
 </Project>
