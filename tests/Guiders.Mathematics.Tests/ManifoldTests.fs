@@ -106,15 +106,60 @@ module ManifoldTests =
         Assert.Equal(BigInteger.One, improper.Den)
 
         // 2. Infinite-Dimensional Hilbert space operator resolvent G_2(z) = P_1(z) / Q_2(z)
-        //    For a 2-mode operator with eigenvalues lambda_1 = 1, lambda_2 = 3 and weights w_1 = 2, w_2 = 5:
-        //    mu_k = 2 * 1^k + 5 * 3^k -> mu_0 = 7, mu_1 = 17, mu_2 = 47, mu_3 = 137
-        //    Exact resolvent: 2/(z - 1) + 5/(z - 3) = (7z - 11) / (z^2 - 4z + 3)
         let moments = [| qFromInt 7L; qFromInt 17L; qFromInt 47L; qFromInt 137L |]
         let ((pCoeffs, qCoeffs), totalWeight) = stieltjesPadeResolvent moments
         Assert.Equal(qFromInt 7L, totalWeight)
-        // P_1(z) = -11 + 7z, Q_2(z) = 3 - 4z + z^2
         Assert.Equal(qFromInt -11L, pCoeffs.[0])
         Assert.Equal(qFromInt 7L, pCoeffs.[1])
         Assert.Equal(qFromInt 3L, qCoeffs.[0])
         Assert.Equal(qFromInt -4L, qCoeffs.[1])
         Assert.Equal(qOne, qCoeffs.[2])
+
+    [<Fact>]
+    let ``ADR-0002 Multivariate Peano Counterexample, Faddeev-LeVerrier Symbolic Matrices, and de Rham d(d(omega)) = 0 work`` () =
+        // 1. Peano counterexample f(x, y) = x*y*(x^2 - y^2) / (x^2 + y^2) at origin (0, 0):
+        //    first x then y gives -1; first y then x gives +1!
+        let peano = (x * y * ((x ^ 2) - (y ^ 2))) / ((x ^ 2) + (y ^ 2))
+        let dxyPeano = Project<Q> (DirectionalMixedDAtOrigin x y peano)
+        let dyxPeano = Project<Q> (DirectionalMixedDAtOrigin y x peano)
+        Assert.Equal(BigInteger(-1), dxyPeano.Num)
+        Assert.Equal(BigInteger(1), dyxPeano.Num)
+
+        // 2. Smooth 4-variable function in [x1; x2; x3; x4]: mixed derivatives commute and curl(grad(phi)) = 0
+        let x1, x2, x3, x4 = var "x1", var "x2", var "x3", var "x4"
+        let phi4 = (x1 ^ 2) * x2 * x3 + 3 * x2 * (x3 ^ 2) - 5 * x1 * x4
+        Assert.Equal(Rat qZero, CommutatorD x1 x2 phi4)
+
+        let coords3 = [ x; y; z ]
+        let scalarPot = (x ^ 2) * y * z + 3 * x * (z ^ 2) - 2 * (y ^ 2) * z
+        let curlGrad = Curl3D coords3 (Grad coords3 scalarPot)
+        for i in 0 .. 2 do
+            Assert.Equal(Rat qZero, curlGrad.[i])
+
+        let vecF = ManifoldVector([| x * (y ^ 2) * z; -2 * (x ^ 2) * y * z; (z ^ 2) * x * y |])
+        let divCurl = Div coords3 (Curl3D coords3 vecF)
+        Assert.Equal(Rat qZero, divCurl)
+
+        // 3. Symbolic Faddeev-LeVerrier matrix inversion without pivot branches: A * Adj(A) === Det(A) * I
+        let symMat =
+            ManifoldMatrix(
+                array2D [
+                    [ x + 1; Expr.FromInt 2 ]
+                    [ Expr.FromInt 3; y + 4 ]
+                ])
+        let (adjA, detA) = symMat.ProjectiveInverse()
+        let prod = symMat * adjA
+        let detId = detA * ManifoldMatrix.Identity(2)
+        for r in 0 .. 1 do
+            for c in 0 .. 1 do
+                Assert.Equal(detId.[r, c], prod.[r, c])
+
+        // 4. Exterior de Rham differential d(d(omega)) === 0 on 0-forms and 1-forms in R^3
+        let zeroForm = DiffForm.Scalar(scalarPot)
+        let dd0 = ExteriorD coords3 (ExteriorD coords3 zeroForm)
+        Assert.True(dd0.IsZero)
+
+        let oneForm =
+            DiffForm.Dx(0, vecF.[0]) + DiffForm.Dx(1, vecF.[1]) + DiffForm.Dx(2, vecF.[2])
+        let dd1 = ExteriorD coords3 (ExteriorD coords3 oneForm)
+        Assert.True(dd1.IsZero)

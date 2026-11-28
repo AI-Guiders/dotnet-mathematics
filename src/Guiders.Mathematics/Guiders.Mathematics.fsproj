@@ -8,5 +8,6 @@
     <Compile Include="ManifoldCore.fs" />
     <Compile Include="ManifoldCalculus.fs" />
     <Compile Include="Expressions.fs" />
+    <Compile Include="LinearAlgebraAndForms.fs" />
   </ItemGroup>
 </Project>

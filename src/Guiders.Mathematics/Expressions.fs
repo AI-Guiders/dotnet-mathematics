@@ -4,9 +4,9 @@ open System
 open System.Numerics
 open Guiders.Mathematics.ManifoldCalculus
 
-/// Unified mathematical object and expression type on the external T-layer (ADR-0001 §2).
-/// Supports arbitrary rational powers x ^ (m / n) (e.g. 2 ^ (1 / 2)), imaginary unit I,
-/// projective Infinity = [1 : 0], and automatic lifting to the infinite-dimensional manifold M_inf.
+/// Unified mathematical object and expression type on the external T-layer (ADR-0001 & ADR-0002).
+/// Supports arbitrary variables (x_1, ..., x_d), rational powers x ^ (m / n) (e.g. 2 ^ (1 / 2)),
+/// imaginary unit I, projective Infinity = [1 : 0], and automatic lifting to the manifold M_inf.
 type Expr =
     | Rat of Q
     | ImagUnit
@@ -30,7 +30,7 @@ type Expr =
     static member (*) (a: Expr, b: Expr) = Mul(a, b)
     static member (/) (a: Expr, b: Expr) = Div(a, b)
 
-    // int op Expr and Expr op int (so 2 * (x ^ 2) - x + 5 works without casts!)
+    // int op Expr and Expr op int
     static member (+) (a: int, b: Expr) = Add(Expr.FromInt a, b)
     static member (+) (a: Expr, b: int) = Add(a, Expr.FromInt b)
     static member (-) (a: int, b: Expr) = Sub(Expr.FromInt a, b)
@@ -40,20 +40,115 @@ type Expr =
     static member (/) (a: int, b: Expr) = Div(Expr.FromInt a, b)
     static member (/) (a: Expr, b: int) = Div(a, Expr.FromInt b)
 
-/// Natural mathematical operators implementing ADR-0001:
-///   let f = ((x ^ 3) + 2 * (x ^ 2) - x + 5) / (((x ^ 2) + 1) ^ 3)
-///   let z = (3 + 2 * (2 ^ (1 / 2)) + 4 * I) / (1 - I)
-///   let d3 = D 3 x f
-///   let q = Project<Q> expr
-///   let r = Project<R> (2 ^ (1 / 2))
-///   let c = Project<C> z
+/// Sparse multivariate polynomial ring Q[x_1, ..., x_d] for arbitrary number of variables (ADR-0002 §2).
+module MultiPoly =
+
+    /// A monomial x_{i_1}^{a_1} ... x_{i_k}^{a_k} represented as a map of variable names to positive exponents.
+    type Monomial = Map<string, int>
+
+    /// A sparse multivariate polynomial sum c_alpha * x^alpha over Q.
+    type PolyN = Map<Monomial, Q>
+
+    let emptyMono : Monomial = Map.empty
+    let zeroPoly : PolyN = Map.empty
+    let constPoly (c: Q) : PolyN = if qIsZero c then Map.empty else Map.ofList [ (emptyMono, c) ]
+    let onePoly : PolyN = constPoly qOne
+    let varPoly (name: string) : PolyN = Map.ofList [ (Map.ofList [ (name, 1) ], qOne) ]
+
+    let monoMul (m1: Monomial) (m2: Monomial) : Monomial =
+        (m1, m2)
+        ||> Map.fold (fun acc k v ->
+            let nv = (Map.tryFind k acc |> Option.defaultValue 0) + v
+            if nv = 0 then Map.remove k acc else Map.add k nv acc)
+
+    let monoGcd (m1: Monomial) (m2: Monomial) : Monomial =
+        m1
+        |> Map.fold (fun acc k v1 ->
+            match Map.tryFind k m2 with
+            | Some v2 ->
+                let mv = min v1 v2
+                if mv > 0 then Map.add k mv acc else acc
+            | None -> acc) Map.empty
+
+    let monoDiv (m1: Monomial) (m2: Monomial) : Monomial =
+        m2
+        |> Map.fold (fun acc k v2 ->
+            let v1 = Map.tryFind k acc |> Option.defaultValue 0
+            let dv = v1 - v2
+            if dv <= 0 then Map.remove k acc else Map.add k dv acc) m1
+
+    let add (p1: PolyN) (p2: PolyN) : PolyN =
+        (p1, p2)
+        ||> Map.fold (fun acc m c ->
+            let cur = Map.tryFind m acc |> Option.defaultValue qZero
+            let s = qAdd cur c
+            if qIsZero s then Map.remove m acc else Map.add m s acc)
+
+    let neg (p: PolyN) : PolyN =
+        p |> Map.map (fun _ c -> qNeg c)
+
+    let sub (p1: PolyN) (p2: PolyN) : PolyN =
+        add p1 (neg p2)
+
+    let mul (p1: PolyN) (p2: PolyN) : PolyN =
+        let mutable res = zeroPoly
+        for KeyValue(m1, c1) in p1 do
+            for KeyValue(m2, c2) in p2 do
+                let m = monoMul m1 m2
+                let c = qMul c1 c2
+                let cur = Map.tryFind m res |> Option.defaultValue qZero
+                let s = qAdd cur c
+                res <- if qIsZero s then Map.remove m res else Map.add m s res
+        res
+
+    let pow (p: PolyN) (n: int) : PolyN =
+        let mutable acc = onePoly
+        for _ in 1 .. n do
+            acc <- mul acc p
+        acc
+
+    /// Factors out the common monomial GCD across all terms of num and den, and normalizes constant polynomials.
+    let reduceCommonMonomial (num: PolyN, den: PolyN) : PolyN * PolyN =
+        if Map.isEmpty den then raise (DivideByZeroException("Multivariate denominator is zero."))
+        elif Map.isEmpty num then (zeroPoly, onePoly)
+        else
+            let allMonos =
+                seq {
+                    for KeyValue(m, _) in num do yield m
+                    for KeyValue(m, _) in den do yield m
+                }
+                |> Seq.toList
+            let commonM =
+                match allMonos with
+                | [] -> emptyMono
+                | h :: tl -> tl |> List.fold monoGcd h
+            let stripMono (p: PolyN) =
+                p |> Map.toList |> List.map (fun (m, c) -> (monoDiv m commonM, c)) |> Map.ofList
+            let nStripped = stripMono num
+            let dStripped = stripMono den
+            // If denominator is a single monomial term c * x^alpha, divide coefficients by c
+            if dStripped.Count = 1 then
+                let (dm, dc) = dStripped |> Map.toSeq |> Seq.head
+                if Map.isEmpty dm then
+                    (nStripped |> Map.map (fun _ c -> qDiv c dc), onePoly)
+                else
+                    (nStripped |> Map.map (fun _ c -> qDiv c dc), Map.ofList [ (dm, qOne) ])
+            elif nStripped = dStripped then
+                (onePoly, onePoly)
+            else
+                (nStripped, dStripped)
+
 [<AutoOpen>]
 module Operators =
 
-    /// Default symbolic variables and mathematical constants.
+    /// Default symbolic variables and constructor for arbitrary variables x_1, ..., x_d (ADR-0002 §2.1).
+    let var (name: string) = Sym name
+    let vars (prefix: string) (count: int) = [ for i in 1 .. count -> Sym $"{prefix}{i}" ]
+
     let x = Sym "x"
     let y = Sym "y"
     let z = Sym "z"
+    let t = Sym "t"
     let I = ImagUnit
     let Infinity = InfPoint
 
@@ -134,7 +229,61 @@ module Operators =
             | Rat q when qIsZero q -> Rat qZero
             | sg -> IntOf(v, sg)
 
-    /// Substitutes variable varSym with replacement in expr.
+    /// Converts a multivariate expression into a pair of sparse multivariate polynomials (Num, Den) in Q[x_1, ..., x_d].
+    let rec toMultiRatPoly (expr: Expr) : MultiPoly.PolyN * MultiPoly.PolyN =
+        match simplify expr with
+        | Rat q -> (MultiPoly.constPoly q, MultiPoly.onePoly)
+        | Sym s -> (MultiPoly.varPoly s, MultiPoly.onePoly)
+        | Neg u ->
+            let (n, d) = toMultiRatPoly u
+            (MultiPoly.neg n, d)
+        | Add(a, b) ->
+            let (na, da) = toMultiRatPoly a
+            let (nb, db) = toMultiRatPoly b
+            MultiPoly.reduceCommonMonomial (MultiPoly.add (MultiPoly.mul na db) (MultiPoly.mul nb da), MultiPoly.mul da db)
+        | Sub(a, b) ->
+            let (na, da) = toMultiRatPoly a
+            let (nb, db) = toMultiRatPoly b
+            MultiPoly.reduceCommonMonomial (MultiPoly.sub (MultiPoly.mul na db) (MultiPoly.mul nb da), MultiPoly.mul da db)
+        | Mul(a, b) ->
+            let (na, da) = toMultiRatPoly a
+            let (nb, db) = toMultiRatPoly b
+            MultiPoly.reduceCommonMonomial (MultiPoly.mul na nb, MultiPoly.mul da db)
+        | Div(a, b) ->
+            let (na, da) = toMultiRatPoly a
+            let (nb, db) = toMultiRatPoly b
+            MultiPoly.reduceCommonMonomial (MultiPoly.mul na db, MultiPoly.mul da nb)
+        | Pow(a, Rat q) when q.Den = BigInteger.One ->
+            let (na, da) = toMultiRatPoly a
+            let e = int q.Num
+            if e >= 0 then
+                MultiPoly.reduceCommonMonomial (MultiPoly.pow na e, MultiPoly.pow da e)
+            else
+                MultiPoly.reduceCommonMonomial (MultiPoly.pow da (-e), MultiPoly.pow na (-e))
+        | other ->
+            invalidOp $"Expression '{other}' contains non-polynomial radical/transcendental nodes."
+
+    let multiPolyToExpr (p: MultiPoly.PolyN) : Expr =
+        if Map.isEmpty p then Rat qZero
+        else
+            let mutable acc = Rat qZero
+            for KeyValue(mono, coeff) in p do
+                let mutable term = Rat coeff
+                for KeyValue(vName, expVal) in mono do
+                    let vFactor = if expVal = 1 then Sym vName else Pow(Sym vName, Expr.FromInt expVal)
+                    term <- simplify (Mul(term, vFactor))
+                acc <- simplify (Add(acc, term))
+            acc
+
+    /// Canonically simplifies a multivariate rational expression in Q(x_1, ..., x_d).
+    let canonicalMultiExpr (expr: Expr) : Expr =
+        try
+            let (n, d) = toMultiRatPoly expr
+            simplify (Div(multiPolyToExpr n, multiPolyToExpr d))
+        with _ ->
+            simplify expr
+
+    /// Substitutes variable varSym with replacement in expr (with automatic multivariate monomial cancellation, e.g. -y^5 / y^4 -> -y).
     let rec substitute (varSym: Expr) (replacement: Expr) (expr: Expr) : Expr =
         let vName = match varSym with Sym s -> s | _ -> "x"
         let rec walk e =
@@ -148,9 +297,13 @@ module Operators =
             | Div(a, b) -> Div(walk a, walk b)
             | Pow(a, b) -> Pow(walk a, walk b)
             | IntOf(v, g) -> if v = vName then IntOf(v, g) else IntOf(v, walk g)
-        simplify (walk expr)
+        canonicalMultiExpr (walk expr)
 
-    /// First algebraic derivative D^1 with respect to varSym (supporting fractional powers u^(m/n) and Newton-Leibniz D_x(IntOf(x, g)) = g).
+    /// Substitutes multiple variables [(x_1, v_1); (x_2, v_2); ...] simultaneously.
+    let substituteAll (bindings: (Expr * Expr) list) (expr: Expr) : Expr =
+        bindings |> List.fold (fun cur (v, rep) -> substitute v rep cur) expr
+
+    /// First algebraic derivative D^1 with respect to vName.
     let rec private diff1 (vName: string) (expr: Expr) : Expr =
         match expr with
         | Rat _ | ImagUnit | InfPoint -> Rat qZero
@@ -171,7 +324,7 @@ module Operators =
             if v = vName then simplify g
             else simplify (IntOf(v, diff1 vName g))
 
-    /// Embedding functor iota_{T -> M}: converts a rational Expr in varSym into a canonical polynomial pair (P(x), Q(x)) over Q[x].
+    /// Embedding functor iota_{T -> M}: converts a univariate rational Expr in varSym into (P(x), Q(x)) over Q[x].
     let rec toRatFuncPoly (vName: string) (expr: Expr) : Q array * Q array =
         match simplify expr with
         | Rat q -> (polyConst q, polyOne)
@@ -204,7 +357,6 @@ module Operators =
         | other ->
             invalidOp $"Expression '{other}' is not a univariate rational function in '{vName}'."
 
-    /// Converts a polynomial Q array [a_0; a_1; ...] back into an Expr in varSym.
     let polyToExpr (varSym: Expr) (coeffs: Q array) : Expr =
         if coeffs.Length = 0 then Rat qZero
         else
@@ -218,16 +370,15 @@ module Operators =
                     acc <- Add(acc, term)
             simplify acc
 
-    /// Canonically reduces a rational expression in varSym by cancelling common polynomial GCD factors in Q(x).
     let canonicalRatExpr (varSym: Expr) (expr: Expr) : Expr =
         let vName = match varSym with Sym s -> s | _ -> "x"
         try
             let (n, d) = toRatFuncPoly vName expr
             simplify (Div(polyToExpr varSym n, polyToExpr varSym d))
         with _ ->
-            simplify expr
+            canonicalMultiExpr expr
 
-    /// Prefix n-th order derivative operator D n varSym expr (ADR-0001 §3.2).
+    /// Prefix n-th order partial derivative operator D n varSym expr (ADR-0001 & ADR-0002).
     let D (n: int) (varSym: Expr) (expr: Expr) : Expr =
         if n < 0 then invalidArg (nameof n) "Derivative order n must be >= 0."
         let vName = match varSym with Sym s -> s | _ -> "x"
@@ -236,9 +387,24 @@ module Operators =
             else loop (k - 1) (diff1 vName cur)
         loop n expr
 
-    /// Indefinite integral (antiderivative) int f(x) dx on the manifold:
-    /// decomposes rational and polynomial expressions via Ostrogradsky-Hermite reduction into
-    /// ExactRationalAntiderivative + RemainingSquareFreeLogPart.
+    /// Sequential partial derivative operator DSeq [(x, n1); (y, n2); ...] expr
+    /// applying partial derivatives strictly in the specified left-to-right order without sorting variables (ADR-0002 §2.3).
+    let DSeq (steps: (Expr * int) list) (expr: Expr) : Expr =
+        steps |> List.fold (fun cur (v, ord) -> D ord v cur) expr
+
+    /// Mixed partial derivative commutator [D_x, D_y] f = D_x(D_y f) - D_y(D_x f).
+    let CommutatorD (varX: Expr) (varY: Expr) (expr: Expr) : Expr =
+        canonicalMultiExpr (Sub(D 1 varX (D 1 varY expr), D 1 varY (D 1 varX expr)))
+
+    /// Directional mixed partial derivative at origin (0, 0) for singular rational functions like Peano's counterexample
+    /// f(x, y) = x*y*(x^2 - y^2)/(x^2 + y^2):
+    /// first differentiates with respect to firstVar, restricts along firstVar = 0, then differentiates with respect to secondVar at secondVar = 0.
+    let DirectionalMixedDAtOrigin (firstVar: Expr) (secondVar: Expr) (expr: Expr) : Expr =
+        let dFirst = D 1 firstVar expr
+        let restricted = substitute firstVar (Expr.FromInt 0) dFirst
+        let dSecond = D 1 secondVar restricted
+        substitute secondVar (Expr.FromInt 0) dSecond
+
     let IntegrateIndefinite (varSym: Expr) (expr: Expr) : Expr * Expr =
         let vName = match varSym with Sym s -> s | _ -> "x"
         let (num, den) = toRatFuncPoly vName expr
@@ -246,9 +412,6 @@ module Operators =
         (simplify (Div(polyToExpr varSym rNum, polyToExpr varSym rDen)),
          simplify (Div(polyToExpr varSym sNum, polyToExpr varSym sDen)))
 
-    /// Unified Integrate operator (ADR-0001 §3.2):
-    /// - Integrate x f           -> indefinite antiderivative F(x) = int f(x) dx (satisfying D 1 x (Integrate x f) == canonicalRatExpr x f!)
-    /// - Integrate (x, a, b) f   -> definite integral int_a^b f(x) dx = F(b) - F(a) on P^1 (including Infinity = [1 : 0])
     type IntegrateHelper = IntegrateHelper with
         static member inline Run(varSym: Expr, expr: Expr) : Expr =
             let vName = match varSym with Sym s -> s | _ -> "x"
@@ -262,7 +425,6 @@ module Operators =
             let evalLim pt =
                 match pt with
                 | InfPoint ->
-                    // At projective infinity [1 : 0] in P^1, a proper rational antiderivative P(x)/Q(x) with deg P < deg Q vanishes
                     let vName = match varSym with Sym s -> s | _ -> "x"
                     let (n, d) = toRatFuncPoly vName ratPart
                     if n.Length < d.Length then Rat qZero
@@ -280,11 +442,6 @@ module Operators =
     let inline Integrate spec expr : Expr =
         ((^spec or IntegrateHelper) : (static member Run: ^spec * Expr -> Expr) (spec, expr))
 
-    // =========================================================================
-    // Output Functor pi_{M -> T}: Project<Q>, Project<R>, Project<C> (ADR-0001 §3.3)
-    // =========================================================================
-
-    /// Evaluates a constant/numeric Expr on the division-free Gaussian/Radical manifold into C = Q(i) and R brackets.
     let rec private evalToComplexBracket (expr: Expr) : (R * R) =
         let rFromQ (q: Q) = R(q.Num, q.Den, q.Num, q.Den)
         let rAdd (a: R) (b: R) = R(a.PL * b.QL + b.PL * a.QL, a.QL * b.QL, a.PR * b.QR + b.PR * a.QR, a.QR * b.QR)
@@ -320,7 +477,6 @@ module Operators =
             let (reB, imB) = evalToComplexBracket b
             (rSub (rMul reA reB) (rMul imA imB), rAdd (rMul reA imB) (rMul imA reB))
         | Div(a, b) ->
-            // Division on the manifold via ProjectiveInverse: (a * conj(b)) / |b|^2
             let (reA, imA) = evalToComplexBracket a
             let (reB, imB) = evalToComplexBracket b
             let normSq = rAdd (rMul reB reB) (rMul imB imB)
@@ -334,7 +490,6 @@ module Operators =
         | other ->
             invalidOp $"Cannot project symbolic expression '{other}' without substituting free variables."
 
-    /// Output functor Project<'TTarget> (with a single target sort parameter: Project<Q>, Project<R>, or Project<C>) (ADR-0001 §3.3).
     let Project<'TTarget> (expr: Expr) : 'TTarget =
         let t = typeof<'TTarget>
         if t = typeof<Q> then
