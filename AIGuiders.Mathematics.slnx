@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Guiders.Mathematics/Guiders.Mathematics.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Guiders.Mathematics.Tests/Guiders.Mathematics.Tests.csproj" />
+  </Folder>
+</Solution>
