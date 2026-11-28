@@ -158,15 +158,118 @@ module ManifoldCore =
         let twoQ = 2I * q
         ((q2 + weierstrassX) / twoQ, (q2 - weierstrassX) / twoQ)
 
-    /// Gudermann-Minkowski hyperbolic triple (Ch_Q, Sh_Q, D_hyp) = (C^2 + S^2, 2CS, C^2 - S^2)
-    /// and root-free / log-free inverse hyperbolic operator invHyp_Q(Ch, Sh, D_hyp) = (Ch + Sh - D_hyp) / (2Q).
-    let hyperbolicTripleQ (q: BigInteger) (phi: BigInteger) : BigInteger * BigInteger * BigInteger =
+    /// Projective tangent pair tanPairQ(Q, phi) = [S_Q(phi) : C_Q(phi)] and cotangent pair cotPairQ(Q, phi) = [C_Q(phi) : S_Q(phi)]
+    /// (InverseTrigHyperbolic.lean lines 45-56).
+    let tanPairQ (q: BigInteger) (phi: BigInteger) : P1Point =
+        P1Point(projSQ q phi, projCQ q phi)
+
+    let cotPairQ (q: BigInteger) (phi: BigInteger) : P1Point =
+        P1Point(projCQ q phi, projSQ q phi)
+
+    let atanL1Q (q: BigInteger) (yVal: BigInteger) (xVal: BigInteger) : BigInteger =
+        let l1 = BigInteger.Abs(xVal) + BigInteger.Abs(yVal)
+        if l1.IsZero then BigInteger.Zero else (q * BigInteger.Abs(yVal)) / l1
+
+    let acotL1Q (q: BigInteger) (xVal: BigInteger) (yVal: BigInteger) : BigInteger =
+        let l1 = BigInteger.Abs(xVal) + BigInteger.Abs(yVal)
+        if l1.IsZero then BigInteger.Zero else (q * BigInteger.Abs(xVal)) / l1
+
+    /// Gudermann-Minkowski hyperbolic functions without exponentials (InverseTrigHyperbolic.lean lines 70-94):
+    /// Ch_Q(phi) = C_Q(phi)^2 + S_Q(phi)^2, Sh_Q(phi) = 2*C_Q(phi)*S_Q(phi), D_hyp(phi) = C_Q(phi)^2 - S_Q(phi)^2.
+    let hypCoshQ (q: BigInteger) (phi: BigInteger) : BigInteger =
         let c = projCQ q phi
         let s = projSQ q phi
-        (c * c + s * s, 2I * c * s, c * c - s * s)
+        c * c + s * s
 
+    let hypSinhQ (q: BigInteger) (phi: BigInteger) : BigInteger =
+        let c = projCQ q phi
+        let s = projSQ q phi
+        2I * c * s
+
+    let hypDenomQ (q: BigInteger) (phi: BigInteger) : BigInteger =
+        let c = projCQ q phi
+        let s = projSQ q phi
+        c * c - s * s
+
+    let hyperbolicTripleQ (q: BigInteger) (phi: BigInteger) : BigInteger * BigInteger * BigInteger =
+        (hypCoshQ q phi, hypSinhQ q phi, hypDenomQ q phi)
+
+    /// Projective hyperbolic ratios ch (cosh), sh (sinh), th (tanh), cth (coth) on P^1 without exponentials.
+    let chPairQ (q: BigInteger) (phi: BigInteger) : P1Point = P1Point(hypCoshQ q phi, hypDenomQ q phi)
+    let shPairQ (q: BigInteger) (phi: BigInteger) : P1Point = P1Point(hypSinhQ q phi, hypDenomQ q phi)
+    let thPairQ (q: BigInteger) (phi: BigInteger) : P1Point = P1Point(hypSinhQ q phi, hypCoshQ q phi)
+    let cthPairQ (q: BigInteger) (phi: BigInteger) : P1Point = P1Point(hypCoshQ q phi, hypSinhQ q phi)
+
+    /// Root-free and logarithm-free inverse hyperbolic operator invHyp_Q(Ch, Sh, D_hyp) = (Ch + Sh - D_hyp) / (2Q) === phi.
     let invHypQ (q: BigInteger) (ch: BigInteger) (sh: BigInteger) (dHyp: BigInteger) : BigInteger =
         (ch + sh - dHyp) / (2I * q)
+
+    /// Cayley light-cone hyperbolic functions (coshLightCone, sinhLightCone, tanhCayley, cothCayley)
+    /// and their logarithm-free linear inverses (atanhCayley, acothCayley) on (U, V) (InverseTrigHyperbolic.lean lines 88-94).
+    let coshLightCone (u: BigInteger) (v: BigInteger) : BigInteger = u + v
+    let sinhLightCone (u: BigInteger) (v: BigInteger) : BigInteger = u - v
+    let tanhCayley (u: BigInteger) (v: BigInteger) : P1Point = P1Point(u - v, u + v)
+    let cothCayley (u: BigInteger) (v: BigInteger) : P1Point = P1Point(u + v, u - v)
+    let atanhCayley (shVal: BigInteger) (chVal: BigInteger) : P1Point = P1Point(chVal + shVal, chVal - shVal)
+    let acothCayley (chVal: BigInteger) (shVal: BigInteger) : P1Point = P1Point(chVal + shVal, chVal - shVal)
+
+    /// Step Wronskian W_s(phi), step inner product I_s(phi), and Weierstrass polygon rational Pi brackets
+    /// piInscribedRat, piCircumscribedRat, piHuygensSnelliusRat (RotatorQuadrature.lean lines 122-156, Theorem 3(iv)).
+    let pythHypDenomQ (q: BigInteger) (phi: BigInteger) : BigInteger =
+        let c = projCQ q phi
+        let s = projSQ q phi
+        c * c + s * s
+
+    let stepWronskianQ (q: BigInteger) (s: BigInteger) (phi: BigInteger) : BigInteger =
+        projCQ q phi * projSQ q (phi + s) - projSQ q phi * projCQ q (phi + s)
+
+    let stepInnerQ (q: BigInteger) (s: BigInteger) (phi: BigInteger) : BigInteger =
+        projCQ q phi * projCQ q (phi + s) + projSQ q phi * projSQ q (phi + s)
+
+    let piInscribedRatQ (q: BigInteger) (nSides: int) : Q =
+        let nRing = 4I * q
+        let step = nRing / BigInteger(nSides)
+        let halfSides = nSides / 2
+        let mutable acc = Q(BigInteger.Zero, BigInteger.One)
+        for j in 0 .. halfSides - 1 do
+            let phi = BigInteger(j) * step
+            let num = stepInnerQ q step phi * stepWronskianQ q step phi
+            let den = pythHypDenomQ q phi * pythHypDenomQ q (phi + step)
+            acc <- Q(acc.Num * den + num * acc.Den, acc.Den * den)
+        acc
+
+    let piCircumscribedRatQ (q: BigInteger) (nSides: int) : Q =
+        let nRing = 4I * q
+        let step = nRing / BigInteger(nSides)
+        let halfSides = nSides / 2
+        let mutable acc = Q(BigInteger.Zero, BigInteger.One)
+        for j in 0 .. halfSides - 1 do
+            let phi = BigInteger(j) * step
+            let num = stepWronskianQ q step phi
+            let den = stepInnerQ q step phi
+            acc <- Q(acc.Num * den + num * acc.Den, acc.Den * den)
+        acc
+
+    let piHuygensSnelliusRatQ (d: int) (q: BigInteger) (nSides: int) : Q =
+        let pIn = piInscribedRatQ q nSides
+        let pOut = piCircumscribedRatQ q nSides
+        let dm1 = BigInteger(d - 1)
+        let sumNum = pIn.Num * pOut.Den + dm1 * pOut.Num * pIn.Den
+        let sumDen = BigInteger(d) * pIn.Den * pOut.Den
+        Q(sumNum, sumDen)
+
+    let piBracketQ (q: BigInteger) (nSides: int) : R =
+        let pIn = piInscribedRatQ q nSides
+        let pOut = piCircumscribedRatQ q nSides
+        R(pIn.Num, pIn.Den, pOut.Num, pOut.Den)
+
+    /// Verlet parabola rational sine operator sin_rat(d; p, q) = 4*p*((d-1)*q - p) / ((2^d - d)*q^2 - p*((d-1)*q - p))
+    /// returning exact structural fractions 17/97 (10 deg), 1/2 (30 deg), 12/17 (45 deg), 32/37 (60 deg), 1 (90 deg) at d = 3 (Theorem 3(iv)).
+    let sinRatVerlet (d: int) (p: BigInteger) (q: BigInteger) : Q =
+        let normSq = BigInteger(d - 1)
+        let dOut = (BigInteger.One <<< d) - BigInteger(d)
+        let parab = p * (normSq * q - p)
+        Q(4I * parab, dOut * q * q - parab)
 
     /// Padé-SL2(Z) tower monoid fold across floor list R = [r_1; ...; r_M] starting from (U, V) (Book V, Chapter 2).
     let foldPadeTower (u: BigInteger) (v: BigInteger) (floors: int list) : P1Point =

@@ -9,6 +9,8 @@ open Guiders.Mathematics.ManifoldCalculus
 /// imaginary unit I, projective Infinity = [1 : 0], and automatic lifting to the manifold M_inf.
 type Expr =
     | Rat of Q
+    | PiConst
+    | EulerEConst
     | ImagUnit
     | InfPoint
     | Sym of string
@@ -18,6 +20,8 @@ type Expr =
     | Mul of Expr * Expr
     | Div of Expr * Expr
     | Pow of Expr * Expr
+    | Func1 of string * Expr
+    | Func2 of string * Expr * Expr
     | IntOf of string * Expr
 
     static member FromInt(n: int) = Rat(qFromInt (int64 n))
@@ -149,8 +153,41 @@ module Operators =
     let y = Sym "y"
     let z = Sym "z"
     let t = Sym "t"
+    let pi = PiConst
+    let Pi = PiConst
+    let e = EulerEConst
+    let E = EulerEConst
     let I = ImagUnit
     let Infinity = InfPoint
+
+    // Trigonometric, inverse trigonometric, hyperbolic, exponential, and logarithmic operators on the manifold
+    let sin (u: Expr) = Func1("sin", u)
+    let cos (u: Expr) = Func1("cos", u)
+    let tan (u: Expr) = Func1("tan", u)
+    let tg (u: Expr)  = Func1("tan", u)
+    let cot (u: Expr) = Func1("cot", u)
+    let ctg (u: Expr) = Func1("cot", u)
+    let atan (u: Expr) = Func1("atan", u)
+    let arctg (u: Expr) = Func1("atan", u)
+    let acot (u: Expr) = Func1("acot", u)
+    let arcctg (u: Expr) = Func1("acot", u)
+    let atan2 (yVal: Expr) (xVal: Expr) = Func2("atan2", yVal, xVal)
+
+    let sh (u: Expr) = Func1("sh", u)
+    let sinh (u: Expr) = Func1("sh", u)
+    let ch (u: Expr) = Func1("ch", u)
+    let cosh (u: Expr) = Func1("ch", u)
+    let th (u: Expr) = Func1("th", u)
+    let tanh (u: Expr) = Func1("th", u)
+    let cth (u: Expr) = Func1("cth", u)
+    let coth (u: Expr) = Func1("cth", u)
+    let atanh (u: Expr) = Func1("atanh", u)
+    let acoth (u: Expr) = Func1("acoth", u)
+
+    let exp (u: Expr) = Func1("exp", u)
+    let ln (u: Expr) = Func1("ln", u)
+    let lg (u: Expr) = Func1("lg", u)
+    let log (baseExpr: Expr) (argExpr: Expr) = Func2("log", baseExpr, argExpr)
 
     /// Exact rational division on integer literals: 1 / 2 produces Expr.Rat(1/2) instead of integer 0!
     type DivHelper = DivHelper with
@@ -175,7 +212,7 @@ module Operators =
     /// Algebraic simplifier on the manifold expression tree.
     let rec simplify (expr: Expr) : Expr =
         match expr with
-        | Rat _ | ImagUnit | InfPoint | Sym _ -> expr
+        | Rat _ | PiConst | EulerEConst | ImagUnit | InfPoint | Sym _ -> expr
         | Neg e ->
             match simplify e with
             | Rat q -> Rat(qNeg q)
@@ -224,6 +261,39 @@ module Operators =
                 | Some rNum, Some rDen -> Rat(Q(rNum, rDen))
                 | _ -> Pow(Rat qa, Rat qb)
             | l, r -> Pow(l, r)
+        | Func1(name, arg) ->
+            let sArg = simplify arg
+            match name, sArg with
+            | ("sin" | "tan" | "sh" | "th" | "atan" | "atanh"), Rat q when qIsZero q -> Rat qZero
+            | ("cos" | "ch" | "exp"), Rat q when qIsZero q -> Rat qOne
+            | "ln", Rat q when qEq q qOne -> Rat qZero
+            | "ln", EulerEConst -> Rat qOne
+            | "ln", Pow(EulerEConst, p) -> p
+            | "ln", Func1("exp", u) -> u
+            | "exp", Func1("ln", u) -> u
+            | "lg", Rat q when qEq q qOne -> Rat qZero
+            | "lg", Rat q when q.Den = BigInteger.One && q.Num = 10I -> Rat qOne
+            | "lg", Rat q when q.Den = BigInteger.One && q.Num = 100I -> Expr.FromInt 2
+            | "lg", Rat q when q.Den = BigInteger.One && q.Num = 1000I -> Expr.FromInt 3
+            | "lg", Pow(Rat b, p) when b.Den = BigInteger.One && b.Num = 10I -> p
+            | _ -> Func1(name, sArg)
+        | Func2(name, a, b) ->
+            let sa, sb = simplify a, simplify b
+            match name, sa, sb with
+            | "log", _, Rat qb when qEq qb qOne -> Rat qZero
+            | "log", ba, bb when ba = bb -> Rat qOne
+            | "log", ba, Pow(bb, p) when ba = bb -> p
+            | "log", Rat ba, Rat bb when ba.Den = BigInteger.One && bb.Den = BigInteger.One && ba.Num > BigInteger.One ->
+                // Check if bb.Num is an exact integer power of ba.Num
+                let mutable cur = BigInteger.One
+                let mutable k = 0
+                while cur < bb.Num do
+                    cur <- cur * ba.Num
+                    k <- k + 1
+                if cur = bb.Num then Expr.FromInt k else Func2(name, sa, sb)
+            | "atan2", Rat yq, Rat xq ->
+                Rat(Q(ManifoldCore.atan2L1RingQ 128I yq.Num xq.Num, BigInteger.One))
+            | _ -> Func2(name, sa, sb)
         | IntOf(v, g) ->
             match simplify g with
             | Rat q when qIsZero q -> Rat qZero
@@ -260,6 +330,25 @@ module Operators =
                 MultiPoly.reduceCommonMonomial (MultiPoly.pow na e, MultiPoly.pow da e)
             else
                 MultiPoly.reduceCommonMonomial (MultiPoly.pow da (-e), MultiPoly.pow na (-e))
+        | Func1(fname, Sym s) ->
+            // Projective Weierstrass & Gudermann-Minkowski lift onto homogeneous (c_s, s_s) in Q[c_s, s_s]:
+            let cP = MultiPoly.varPoly $"__c_{s}"
+            let sP = MultiPoly.varPoly $"__s_{s}"
+            let c2 = MultiPoly.mul cP cP
+            let s2 = MultiPoly.mul sP sP
+            let twoCS = MultiPoly.mul (MultiPoly.constPoly (qFromInt 2L)) (MultiPoly.mul cP sP)
+            let c2PlusS2 = MultiPoly.add c2 s2
+            let c2MinusS2 = MultiPoly.sub c2 s2
+            match fname with
+            | "cos" -> (c2MinusS2, c2PlusS2)
+            | "sin" -> (twoCS, c2PlusS2)
+            | "tan" -> (sP, cP)
+            | "cot" -> (cP, sP)
+            | "ch"  -> (c2PlusS2, c2MinusS2)
+            | "sh"  -> (twoCS, c2MinusS2)
+            | "th"  -> (twoCS, c2PlusS2)
+            | "cth" -> (c2PlusS2, twoCS)
+            | _ -> invalidOp $"Function '{fname}' is not a rational Weierstrass/Gudermann lift."
         | other ->
             invalidOp $"Expression '{other}' contains non-polynomial radical/transcendental nodes."
 
@@ -275,11 +364,18 @@ module Operators =
                 acc <- simplify (Add(acc, term))
             acc
 
-    /// Canonically simplifies a multivariate rational expression in Q(x_1, ..., x_d).
+    let private hasInternalLiftVars (p: MultiPoly.PolyN) : bool =
+        p |> Map.exists (fun mono _ -> mono |> Map.exists (fun k _ -> k.StartsWith("__c_") || k.StartsWith("__s_")))
+
+    /// Canonically simplifies a multivariate rational expression in Q(x_1, ..., x_d)
+    /// (including automatic Weierstrass/Gudermann-Minkowski invariant reduction ch^2 - sh^2 = 1, cos^2 + sin^2 = 1, tg*ctg = 1, th*cth = 1!).
     let canonicalMultiExpr (expr: Expr) : Expr =
         try
             let (n, d) = toMultiRatPoly expr
-            simplify (Div(multiPolyToExpr n, multiPolyToExpr d))
+            if hasInternalLiftVars n || hasInternalLiftVars d then
+                simplify expr
+            else
+                simplify (Div(multiPolyToExpr n, multiPolyToExpr d))
         with _ ->
             simplify expr
 
@@ -289,13 +385,15 @@ module Operators =
         let rec walk e =
             match e with
             | Sym s when s = vName -> replacement
-            | Rat _ | ImagUnit | InfPoint | Sym _ -> e
+            | Rat _ | PiConst | EulerEConst | ImagUnit | InfPoint | Sym _ -> e
             | Neg u -> Neg(walk u)
             | Add(a, b) -> Add(walk a, walk b)
             | Sub(a, b) -> Sub(walk a, walk b)
             | Mul(a, b) -> Mul(walk a, walk b)
             | Div(a, b) -> Div(walk a, walk b)
             | Pow(a, b) -> Pow(walk a, walk b)
+            | Func1(fn, u) -> Func1(fn, walk u)
+            | Func2(fn, a, b) -> Func2(fn, walk a, walk b)
             | IntOf(v, g) -> if v = vName then IntOf(v, g) else IntOf(v, walk g)
         canonicalMultiExpr (walk expr)
 
@@ -306,7 +404,7 @@ module Operators =
     /// First algebraic derivative D^1 with respect to vName.
     let rec private diff1 (vName: string) (expr: Expr) : Expr =
         match expr with
-        | Rat _ | ImagUnit | InfPoint -> Rat qZero
+        | Rat _ | PiConst | EulerEConst | ImagUnit | InfPoint -> Rat qZero
         | Sym s -> if s = vName then Rat qOne else Rat qZero
         | Neg u -> simplify (Neg(diff1 vName u))
         | Add(a, b) -> simplify (Add(diff1 vName a, diff1 vName b))
@@ -317,9 +415,40 @@ module Operators =
             let da = diff1 vName a
             let db = diff1 vName b
             simplify (Div(Sub(Mul(da, b), Mul(a, db)), Mul(b, b)))
+        | Pow(EulerEConst, u) ->
+            simplify (Mul(Pow(EulerEConst, u), diff1 vName u))
         | Pow(u, expExpr) ->
             let du = diff1 vName u
             simplify (Mul(Mul(expExpr, Pow(u, simplify (Sub(expExpr, Rat qOne)))), du))
+        | Func1(fname, u) ->
+            let du = diff1 vName u
+            let dOuter =
+                match fname with
+                | "sin"   -> Func1("cos", u)
+                | "cos"   -> Neg(Func1("sin", u))
+                | "tan"   -> Div(Rat qOne, Pow(Func1("cos", u), Expr.FromInt 2))
+                | "cot"   -> Neg(Div(Rat qOne, Pow(Func1("sin", u), Expr.FromInt 2)))
+                | "atan"  -> Div(Rat qOne, Add(Rat qOne, Pow(u, Expr.FromInt 2)))
+                | "acot"  -> Neg(Div(Rat qOne, Add(Rat qOne, Pow(u, Expr.FromInt 2))))
+                | "sh"    -> Func1("ch", u)
+                | "ch"    -> Func1("sh", u)
+                | "th"    -> Div(Rat qOne, Pow(Func1("ch", u), Expr.FromInt 2))
+                | "cth"   -> Neg(Div(Rat qOne, Pow(Func1("sh", u), Expr.FromInt 2)))
+                | "atanh" -> Div(Rat qOne, Sub(Rat qOne, Pow(u, Expr.FromInt 2)))
+                | "acoth" -> Div(Rat qOne, Sub(Rat qOne, Pow(u, Expr.FromInt 2)))
+                | "exp"   -> Func1("exp", u)
+                | "ln"    -> Div(Rat qOne, u)
+                | "lg"    -> Div(Rat qOne, Mul(u, Func1("ln", Expr.FromInt 10)))
+                | _       -> Rat qZero
+            simplify (Mul(dOuter, du))
+        | Func2("log", baseExpr, u) ->
+            let du = diff1 vName u
+            simplify (Div(du, Mul(u, Func1("ln", baseExpr))))
+        | Func2("atan2", yVal, xVal) ->
+            let dy = diff1 vName yVal
+            let dx = diff1 vName xVal
+            simplify (Div(Sub(Mul(xVal, dy), Mul(yVal, dx)), Add(Pow(xVal, Expr.FromInt 2), Pow(yVal, Expr.FromInt 2))))
+        | Func2 _ -> Rat qZero
         | IntOf(v, g) ->
             if v = vName then simplify g
             else simplify (IntOf(v, diff1 vName g))
@@ -458,8 +587,10 @@ module Operators =
             let maxP = ps |> List.reduce (fun u v -> if qLe u v then v else u)
             R(minP.Num, minP.Den, maxP.Num, maxP.Den)
         let rZero = rFromQ qZero
-        match simplify expr with
+        match canonicalMultiExpr expr with
         | Rat q -> (rFromQ q, rZero)
+        | PiConst -> (ManifoldCore.piBracketQ 128I 32, rZero)
+        | EulerEConst -> (R(193I, 71I, 2721I, 1001I), rZero)
         | ImagUnit -> (rZero, rFromQ qOne)
         | Neg u ->
             let (re, im) = evalToComplexBracket u
@@ -487,14 +618,51 @@ module Operators =
         | Pow(Rat baseQ, Rat expQ) ->
             let br = ManifoldCore.rationalPowerBracket baseQ.Num baseQ.Den (int expQ.Num) (int expQ.Den) 6
             (br, rZero)
+        | Func1(fname, Rat q) ->
+            let qPer = 128I
+            let phi = q.Num / q.Den
+            let w = ManifoldCore.toWeierstrassQ qPer 1I phi
+            match fname with
+            | "cos" -> (rFromQ (Q(w.X, w.R)), rZero)
+            | "sin" -> (rFromQ (Q(w.Y, w.R)), rZero)
+            | "tan" ->
+                let p = ManifoldCore.tanPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "cot" ->
+                let p = ManifoldCore.cotPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "ch" ->
+                let p = ManifoldCore.chPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "sh" ->
+                let p = ManifoldCore.shPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "th" ->
+                let p = ManifoldCore.thPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "cth" ->
+                let p = ManifoldCore.cthPairQ qPer phi
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "atan" ->
+                (rFromQ (Q(ManifoldCore.atanL1Q qPer q.Num q.Den, BigInteger.One)), rZero)
+            | "acot" ->
+                (rFromQ (Q(ManifoldCore.acotL1Q qPer q.Num q.Den, BigInteger.One)), rZero)
+            | "atanh" ->
+                let p = ManifoldCore.atanhCayley q.Num q.Den
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | "acoth" ->
+                let p = ManifoldCore.acothCayley q.Num q.Den
+                (rFromQ (Q(p.U, p.V)), rZero)
+            | _ -> invalidOp $"Cannot project function '{fname}({q})'."
         | other ->
             invalidOp $"Cannot project symbolic expression '{other}' without substituting free variables."
 
     let Project<'TTarget> (expr: Expr) : 'TTarget =
         let t = typeof<'TTarget>
         if t = typeof<Q> then
-            match simplify expr with
+            match canonicalMultiExpr expr with
             | Rat q -> box q :?> 'TTarget
+            | PiConst -> box (ManifoldCore.piHuygensSnelliusRatQ 3 128I 16) :?> 'TTarget
             | other ->
                 let (re, _) = evalToComplexBracket other
                 box re.Upper :?> 'TTarget

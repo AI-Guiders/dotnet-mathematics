@@ -163,3 +163,39 @@ module ManifoldTests =
             DiffForm.Dx(0, vecF.[0]) + DiffForm.Dx(1, vecF.[1]) + DiffForm.Dx(2, vecF.[2])
         let dd1 = ExteriorD coords3 (ExteriorD coords3 oneForm)
         Assert.True(dd1.IsZero)
+
+    [<Fact>]
+    let ``Book V Weierstrass Polygon Pi, Verlet Rational Sine, Gudermann-Minkowski sh/ch/th/cth, and ln/lg/log work`` () =
+        // 1. Weierstrass polygon Pi brackets from RotatorQuadrature.lean (Theorem 3(iv)):
+        //    pi_in(16) = 14/5, pi_out(16) = 10/3, Huygens-Snellius pi_3(16) = 142/45
+        Assert.Equal(Q(14I, 5I), piInscribedRatQ 128I 16)
+        Assert.Equal(Q(10I, 3I), piCircumscribedRatQ 128I 16)
+        Assert.Equal(Q(142I, 45I), piHuygensSnelliusRatQ 3 128I 16)
+        Assert.Equal(Q(142I, 45I), Project<Q> pi)
+        let piBr = Project<R> pi
+        Assert.Equal(Q(6486I, 2125I), piBr.Lower)
+        Assert.Equal(Q(2209I, 693I), piBr.Upper)
+
+        // 2. Verlet parabola rational sine operator sin_rat(3; p, q) at 10, 30, 45, 60, 90 degrees (Theorem 3(iv)):
+        Assert.Equal(Q(17I, 97I), sinRatVerlet 3 1I 9I)
+        Assert.Equal(Q(1I, 2I), sinRatVerlet 3 1I 3I)
+        Assert.Equal(Q(12I, 17I), sinRatVerlet 3 1I 2I)
+        Assert.Equal(Q(32I, 37I), sinRatVerlet 3 2I 3I)
+        Assert.Equal(Q(1I, 1I), sinRatVerlet 3 1I 1I)
+
+        // 3. Automatic Weierstrass & Gudermann-Minkowski polynomial identity reduction (without trig lookup tables!):
+        //    ch(x)^2 - sh(x)^2 === 1, cos(x)^2 + sin(x)^2 === 1, tg(x)*ctg(x) === 1, th(x)*cth(x) === 1
+        Assert.Equal(Rat qOne, canonicalMultiExpr (((ch x) ^ 2) - ((sh x) ^ 2)))
+        Assert.Equal(Rat qOne, canonicalMultiExpr (((cos x) ^ 2) + ((sin x) ^ 2)))
+        Assert.Equal(Rat qOne, canonicalMultiExpr (tg x * ctg x))
+        Assert.Equal(Rat qOne, canonicalMultiExpr (th x * cth x))
+
+        // 4. Exact ln, lg, log(a, b) and derivatives of sh, ch, th, ln, arctg, atanh:
+        Assert.Equal(Rat qOne, simplify (ln e))
+        Assert.Equal(Expr.FromInt 2, simplify (lg (Expr.FromInt 100)))
+        Assert.Equal(Expr.FromInt 3, simplify (log (Expr.FromInt 2) (Expr.FromInt 8)))
+        Assert.Equal(ch x, D 1 x (sh x))
+        Assert.Equal(sh x, D 1 x (ch x))
+        Assert.Equal(canonicalRatExpr x (1 / x), D 1 x (ln x))
+        Assert.Equal(canonicalRatExpr x (1 / (1 + (x ^ 2))), D 1 x (arctg x))
+        Assert.Equal(canonicalRatExpr x (1 / (1 - (x ^ 2))), D 1 x (atanh x))
