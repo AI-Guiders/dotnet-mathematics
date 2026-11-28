@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Guiders.Mathematics</AssemblyName>
+    <RootNamespace>Guiders.Mathematics</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ManifoldCore.fs" />
+    <Compile Include="ManifoldCalculus.fs" />
+    <Compile Include="ExprDsl.fs" />
+  </ItemGroup>
+</Project>

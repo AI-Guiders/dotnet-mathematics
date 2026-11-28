@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <AssemblyName>Guiders.Mathematics</AssemblyName>
-    <RootNamespace>Guiders.Mathematics</RootNamespace>
-    <Description>Universal Algebraic CAS and Polar-Projective Calculus on .NET 11 Generic Math</Description>
-  </PropertyGroup>
-</Project>

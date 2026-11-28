@@ -1,27 +1,32 @@
-# Guiders Mathematics (.NET 11 Polar-Projective Manifold Calculus & Symbolic DSL)
+# Guiders Mathematics (Pure F# 10 / .NET 11 Infinite-Dimensional Polar-Projective Manifold CAS)
 
-Direct `.NET 11` (C# 15 Generic Math + F# 10 Symbolic DSL) realization of **Book V (*Projective Manifold Mathematics*)** and [`AI-Guiders/dqm-lean`](https://github.com/AI-Guiders/dqm-lean) (`Constructive/`).
+Pure **F# 10 (`.NET 11`)** implementation of **Book V (*Projective Manifold Mathematics*)** and [`ADR-0001`](docs/adr/ADR-0001-infinite-dimensional-manifold-and-two-sorted-cas.md).
 
-All algebraic, trigonometric, hyperbolic, differential, and integral operations (`+`, `-`, `*`, `/`, `^`, `D(n, f)`, `Integrate`) execute **inside the polar-projective manifold $\mathcal{M}$ over $\mathbb{Z}$ without division**, and project to standard $\mathbb{Q}$, $\mathbb{R}$, or $\mathbb{C}$ via the Mal'cev homomorphism `Project<TManifold, TTarget>`:
+## Natural F# Mathematical DSL (`open Guiders.Mathematics.Dsl`)
 
-## Modules
-1. **`ManifoldContracts.cs`** — `IManifoldAlgebra<TSelf>`, `IManifoldDiff<TSelf>`, `IProjectable<TManifold, TTarget>`, target sorts `QVal` ($\mathbb{Q}$), `RBracket` ($\mathbb{R}$ as a Stern–Brocot / $\mathrm{SL}_2(\mathbb{Z})$ bracket with Wronskian $\Delta$), `CVal` ($\mathbb{C}$), and prefix operators `D(n, f)` and `Project<TManifold, TTarget>(m)`.
-2. **`PolarManifold.cs`** — Natural polar manifold coordinates `PolarPoint(Q, M, φ)` ($\mathbb{N}^+ \times \mathbb{Z}_{4Q}$):
-   - $O(1)$ de Moivre polar exponentiation `pt ^ n` ($\varphi \mapsto (n\cdot\varphi) \bmod 4Q$),
-   - Root-free and series-free Polar $\leftrightarrow$ Cartesian bijection $(M, \varphi) \leftrightarrow (X, Y)$ (`FromCartesian`, `Atan2L1RingQ`, `Acot2L1RingQ`),
-   - Identically constant difference Wronskian $W_Q(\varphi) \equiv Q$,
-   - Brahmagupta–Weierstrass lift `ToWeierstrass()` and root-free inverse descent `FromWeierstrassFirstQuad(Q, X)` ($2QC = Q^2 + X$, $2QS = Q^2 - X$),
-   - Gudermann–Minkowski hyperbolic triple `ToHyperbolic()` ($\mathcal{Ch}_Q^2 - \mathcal{Sh}_Q^2 \equiv D_{\mathrm{hyp}}^2$) and root-free / log-free `InvHypQ`.
-3. **`ProjectiveFields.cs`** — Division-free homogeneous manifold fields:
-   - `GaussManifoldPoint(X, Y, R)` ($\mathbb{Q}(i)$, division via `ProjectiveInverse() = (R*X, -R*Y, X² + Y²)`),
-   - `QuadManifoldPoint(A, B, D, m)` ($\mathbb{Q}(\sqrt{m})$, division via `ProjectiveInverse() = (D*A, -D*B, A² - m*B²)`),
-   - `Cyclotomic8Point(A0, A1, A2, A3, D)` ($\mathbb{Q}(\zeta_8) = \mathbb{Q}(i, \sqrt{2})$).
-4. **`ManifoldCalculus.cs`** — Pole-free quotient derivative towers and cuboctahedron cubature:
-   - `ManifoldFunc` (`+`, `-`, `*`, `/`, and arbitrary-order derivative `D(n)` via $N_{k+1}(x) = N_k(x+1)g(x) - N_k(x)g(x+k+1)$, $G_n(x) = \prod_{j=0}^n g(x+j)$),
-   - `PochhammerPoly` (falling-factorial basis $x^{\underline{k}}$ where $D^n(x^{\underline{k}}) = k^{\underline{n}}x^{\underline{k-n}}$ and $\sum_{x=0}^{N-1} x^{\underline{k}} = \frac{N^{\underline{k+1}}}{k+1}$ are exact index shifts without remainder),
-   - `CuboctahedronCubature` (3D Archimedes-belt Simpson cubature on $O_2(3)$ with weights `4 : 16 : 4` and general scale-$b$ Fresnel–Gauss–Plancherel law $\mathcal{C}_{\mathrm{Fresnel}}(b) = 4b^3$).
-5. **`PadeSl2Tower.cs`** — Monoid of Padé–$\mathrm{SL}_2(\mathbb{Z})$ approximant towers `PadeTowerPoint(P, Q)` and cubic root compression.
-6. **`Guiders.Mathematics.Symbolic/SymbolicCas.fs`** — F# 10 symbolic DSL `ManifoldExpr` and `ManifoldDsl` (`D`, `Project`, `evalOnGaussManifold`, `toManifoldFunc`).
+```fsharp
+open Guiders.Mathematics
+open Guiders.Mathematics.Dsl
+
+// 1. Single unified Expr type: 1 / 2 is exact rational 1/2, 2 ^ (1 / 2) is sqrt(2), 5 ^ (2 / 3) is 5^(2/3)
+let f = ((x ^ 3) + 2 * (x ^ 2) - x + 5) / (((x ^ 2) + 1) ^ 3)
+let z = (3 + 2 * (2 ^ (1 / 2)) + 4 * I) / (1 - I)
+
+// 2. Limit-free differentiation D<n> and Ostrogradsky-Hermite / Stirling-Pochhammer integration
+let d2 = D 2 x ((x ^ 3) + 2 * (x ^ 2) - x + 5)
+let (ratPart, sqFreePart) = Integrate x (1 / (((x ^ 2) + 1) ^ 3))
+let discreteArea = IntegrateDiscrete x 13L ((x ^ 3) + 2 * (x ^ 2))
+
+// 3. Single-parameter Mal'cev projection Project<Q>, Project<R>, Project<C>
+let qVal = Project<Q> discreteArea
+let rVal = Project<R> (2 ^ (1 / 2))
+let cVal = Project<C> z
+```
+
+## Architecture (`src/Guiders.Mathematics/`)
+1. **`ManifoldCore.fs`** — Infinite-dimensional phase ring tower $\varprojlim \mathbb{Z}_{2^m}$ ($m \ge 3$, scale-invariant lift $(m, \varphi) \mapsto (m+1, 2\varphi)$, constant Wronskian $\mathcal{W}_Q \equiv Q$, root-free Polar $\leftrightarrow$ Cartesian bijection $(M, \varphi) \leftrightarrow (X, Y)$, Gudermann–Minkowski hyperbolic triple and root-free/log-free `invHypQ`), Riemann sphere $\mathbb{P}^1$ ($\infty = [1:0]$, `GaussTriple.ProjectiveInverse`), Padé–$\mathrm{SL}_2(\mathbb{Z})$ tower monoid, Stern–Brocot real brackets `R`, and $d$-dimensional isotropic shells $O_2(d)$ ($d \ge 2$) with Simpson weights $2(d-1)\times(1, 4, 1)$.
+2. **`ManifoldCalculus.fs`** — Pole-free quotient derivative tower $D^n(f/g) = (N_n : G_n)$, automatic Stirling–Pochhammer falling-factorial basis conversion, Cavalieri–Lagrange dual-ring differentiation without limits $h \to 0$, Ostrogradsky–Hermite algebraic reduction `hermiteReduce`, and infinite-dimensional Hilbert space Stieltjes–Padé projective operator resolvent $G_N(z) = (P_{N-1}(z) : Q_N(z))$ on $\mathbb{P}^1(\mathbb{C})$.
+3. **`ExprDsl.fs`** — Unified user-facing type `Expr`, exact rational division `/` on integer literals (`1 / 2`), unified power operator `^` (`x ^ (m / n)`), `D`, `Integrate`, `IntegrateDiscrete`, and `Project<'T>`.
 
 ## Build & Test
 ```bash
