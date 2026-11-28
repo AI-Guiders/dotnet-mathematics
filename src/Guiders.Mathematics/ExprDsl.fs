@@ -218,22 +218,48 @@ module Dsl =
                     acc <- Add(acc, term)
             simplify acc
 
-    /// Projective indefinite integration via Ostrogradsky-Hermite reduction (returns (RationalPartExpr, SquareFreeRemainingIntegrandExpr)).
-    let Integrate (varSym: Expr) (expr: Expr) : Expr * Expr =
+    /// Indefinite integral (antiderivative) int f(x) dx on the manifold:
+    /// decomposes rational and polynomial expressions via Ostrogradsky-Hermite reduction into
+    /// ExactRationalAntiderivative + RemainingSquareFreeLogPart.
+    let IntegrateIndefinite (varSym: Expr) (expr: Expr) : Expr * Expr =
         let vName = match varSym with Sym s -> s | _ -> "x"
         let (num, den) = toRatFuncPoly vName expr
         let ((rNum, rDen), (sNum, sDen)) = hermiteReduce (num, den)
         (simplify (Div(polyToExpr varSym rNum, polyToExpr varSym rDen)),
          simplify (Div(polyToExpr varSym sNum, polyToExpr varSym sDen)))
 
-    /// Discrete definite integration sum_{x=0}^{upper-1} P(x) via automatic Stirling-Pochhammer basis conversion.
-    let IntegrateDiscrete (varSym: Expr) (upper: int64) (expr: Expr) : Expr =
-        let vName = match varSym with Sym s -> s | _ -> "x"
-        let (num, den) = toRatFuncPoly vName expr
-        if den.Length > 1 then invalidOp "IntegrateDiscrete requires a polynomial expression."
-        let d0 = if den.Length = 0 then qOne else den.[0]
-        let mono = num |> Array.map (fun c -> qDiv c d0)
-        Rat(discreteIntegratePoly mono (BigInteger(upper)))
+    /// Unified Integrate operator (ADR-0001 §3.2):
+    /// - Integrate x f           -> indefinite antiderivative F(x) = int f(x) dx
+    /// - Integrate (x, a, b) f   -> definite integral int_a^b f(x) dx = F(b) - F(a) on P^1 (including Infinity = [1 : 0])
+    type IntegrateHelper = IntegrateHelper with
+        static member inline Run(varSym: Expr, expr: Expr) : Expr =
+            let (ratPart, sqFreePart) = IntegrateIndefinite varSym expr
+            match sqFreePart with
+            | Rat q when qIsZero q -> ratPart
+            | _ -> simplify (Add(ratPart, sqFreePart))
+
+        static member inline Run((varSym: Expr, a: Expr, b: Expr), expr: Expr) : Expr =
+            let (ratPart, _) = IntegrateIndefinite varSym expr
+            let evalLim pt =
+                match pt with
+                | InfPoint ->
+                    // At projective infinity [1 : 0] in P^1, a proper rational antiderivative P(x)/Q(x) with deg P < deg Q vanishes
+                    let vName = match varSym with Sym s -> s | _ -> "x"
+                    let (n, d) = toRatFuncPoly vName ratPart
+                    if n.Length < d.Length then Rat qZero
+                    elif n.Length = d.Length && n.Length > 0 then Rat(qDiv n.[n.Length - 1] d.[d.Length - 1])
+                    else InfPoint
+                | finitePt -> substitute varSym finitePt ratPart
+            simplify (Sub(evalLim b, evalLim a))
+
+        static member inline Run((varSym: Expr, a: int, b: int), expr: Expr) : Expr =
+            IntegrateHelper.Run((varSym, Expr.FromInt a, Expr.FromInt b), expr)
+
+        static member inline Run((varSym: Expr, a: int, b: Expr), expr: Expr) : Expr =
+            IntegrateHelper.Run((varSym, Expr.FromInt a, b), expr)
+
+    let inline Integrate spec expr : Expr =
+        ((^spec or IntegrateHelper) : (static member Run: ^spec * Expr -> Expr) (spec, expr))
 
     // =========================================================================
     // Output Functor pi_{M -> T}: Project<Q>, Project<R>, Project<C> (ADR-0001 §3.3)

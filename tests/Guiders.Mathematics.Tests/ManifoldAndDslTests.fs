@@ -46,10 +46,20 @@ module ManifoldAndDslTests =
         Assert.True(cVal.Re.Den > BigInteger.Zero)
         Assert.True(cVal.Im.Den > BigInteger.Zero)
 
-        // 5. Ostrogradsky-Hermite reduction via Integrate x (1 / (((x ^ 2) + 1) ^ 3))
+        // 5. Unified Integrate operator:
+        //    - Indefinite: Integrate x (4 * (x ^ 3) + 3 * (x ^ 2)) = x^4 + x^3
+        //    - Definite:   Integrate (x, 0, 3) (4 * (x ^ 3) + 3 * (x ^ 2)) = 81 + 27 = 108
+        let prim = Integrate x (4 * (x ^ 3) + 3 * (x ^ 2))
+        Assert.Equal(Project<Q> (substitute x (Expr.FromInt 2) (4 * (x ^ 3) + 3 * (x ^ 2))),
+                     Project<Q> (substitute x (Expr.FromInt 2) (D 1 x prim)))
+
+        let defInt = Project<Q> (Integrate (x, 0, 3) (4 * (x ^ 3) + 3 * (x ^ 2)))
+        Assert.Equal(BigInteger(108), defInt.Num)
+        Assert.Equal(BigInteger.One, defInt.Den)
+
+        // 6. Ostrogradsky-Hermite reduction on 1 / (x^2 + 1)^3
         let integrand = 1 / (((x ^ 2) + 1) ^ 3)
-        let (ratPart, sqFreePart) = Integrate x integrand
-        // Check at x = 2 that D(ratPart) + sqFreePart == integrand
+        let (ratPart, sqFreePart) = IntegrateIndefinite x integrand
         let lhsAt2 = Project<Q> (substitute x (Expr.FromInt 2) (D 1 x ratPart + sqFreePart))
         let rhsAt2 = Project<Q> (substitute x (Expr.FromInt 2) integrand)
         Assert.Equal(rhsAt2, lhsAt2)
@@ -89,11 +99,12 @@ module ManifoldAndDslTests =
             Assert.Equal(2 * (d - 1), wR)
 
     [<Fact>]
-    let ``Stirling-Pochhammer Discrete Integration and Infinite-Dimensional Stieltjes-Pade Operator Resolvent work`` () =
-        // 1. Automatic Stirling-Pochhammer discrete integration: sum_{x=0}^{12} (x^3 + 2x^2) = (12*13/2)^2 + 2*(12*13*25/6) = 6084 + 1300 = 7384
-        let sumPoly = Project<Q> (IntegrateDiscrete x 13L ((x ^ 3) + 2 * (x ^ 2)))
-        Assert.Equal(BigInteger(7384), sumPoly.Num)
-        Assert.Equal(BigInteger.One, sumPoly.Den)
+    let ``Definite Integrate to Projective Infinity [1 : 0] and Infinite-Dimensional Stieltjes-Pade Operator Resolvent work`` () =
+        // 1. Definite integral to projective Infinity = [1 : 0] on P^1:
+        //    int_0^oo (1 / (x + 1)^2) dx = [ -1 / (x + 1) ]_0^oo = 0 - (-1) = 1
+        let improper = Project<Q> (Integrate (x, 0, Infinity) (1 / ((x + 1) ^ 2)))
+        Assert.Equal(BigInteger.One, improper.Num)
+        Assert.Equal(BigInteger.One, improper.Den)
 
         // 2. Infinite-Dimensional Hilbert space operator resolvent G_2(z) = P_1(z) / Q_2(z)
         //    For a 2-mode operator with eigenvalues lambda_1 = 1, lambda_2 = 3 and weights w_1 = 2, w_2 = 5:
