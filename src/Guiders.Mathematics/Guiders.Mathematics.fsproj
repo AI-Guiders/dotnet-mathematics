@@ -7,6 +7,6 @@
   <ItemGroup>
     <Compile Include="ManifoldCore.fs" />
     <Compile Include="ManifoldCalculus.fs" />
-    <Compile Include="ExprDsl.fs" />
+    <Compile Include="Expressions.fs" />
   </ItemGroup>
 </Project>

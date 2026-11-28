@@ -40,7 +40,7 @@ type Expr =
     static member (/) (a: int, b: Expr) = Div(Expr.FromInt a, b)
     static member (/) (a: Expr, b: int) = Div(a, Expr.FromInt b)
 
-/// Natural mathematical DSL implementing ADR-0001:
+/// Natural mathematical operators implementing ADR-0001:
 ///   let f = ((x ^ 3) + 2 * (x ^ 2) - x + 5) / (((x ^ 2) + 1) ^ 3)
 ///   let z = (3 + 2 * (2 ^ (1 / 2)) + 4 * I) / (1 - I)
 ///   let d3 = D 3 x f
@@ -48,7 +48,7 @@ type Expr =
 ///   let r = Project<R> (2 ^ (1 / 2))
 ///   let c = Project<C> z
 [<AutoOpen>]
-module Dsl =
+module Operators =
 
     /// Default symbolic variables and mathematical constants.
     let x = Sym "x"

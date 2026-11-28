@@ -5,12 +5,12 @@ open Xunit
 open Guiders.Mathematics
 open Guiders.Mathematics.ManifoldCore
 open Guiders.Mathematics.ManifoldCalculus
-open Guiders.Mathematics.Dsl
+open Guiders.Mathematics.Operators
 
-module ManifoldAndDslTests =
+module ManifoldTests =
 
     [<Fact>]
-    let ``Natural F# DSL works with 2 ^ (1 / 2), x ^ (m / n), D, Integrate, and Project<Q/R/C>`` () =
+    let ``Natural F# expressions work with 2 ^ (1 / 2), x ^ (m / n), D, Integrate, and Project<Q/R/C>`` () =
         // 1. Exact natural syntax from ADR-0001 (zero Sqrt2, zero Q(1, 2)!)
         let p = (x ^ 3) + 2 * (x ^ 2) - x + 5
         let dp = D 1 x p
